@@ -1,0 +1,68 @@
+name: build-mx-images
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "构建哪个：core / yohaku / both"
+        required: false
+        default: "both"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  core:
+    if: ${{ github.event.inputs.target != 'yohaku' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取 core 源码
+        run: |
+          git clone --depth=1 https://github.com/mx-space/core.git core-src
+          cd core-src && git log -1 --format='%h %s'
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送 core
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          docker buildx build \
+            --push \
+            --tag ghcr.io/$OWNER/mx-core:master \
+            --file core-src/dockerfile \
+            core-src
+
+  yohaku:
+    if: ${{ github.event.inputs.target != 'core' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 拉取 Yohaku 源码（私有，含子模块）
+        run: |
+          git clone --depth=1 --recurse-submodules --shallow-submodules \
+            https://x-access-token:${{ secrets.GH_PAT }}@github.com/Innei-dev/yohaku.git yohaku-src
+          cd yohaku-src && git log -1 --format='%h %s'
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 构建并推送 yohaku
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          docker buildx build \
+            --push \
+            --build-arg BASE_URL=https://mxspace.moodlog.cn \
+            --tag ghcr.io/$OWNER/yohaku:local \
+            --file yohaku-src/Dockerfile \
+            yohaku-src
